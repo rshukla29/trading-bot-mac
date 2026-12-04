@@ -24,6 +24,7 @@ import pandas as pd
 from tradingbot.config import settings
 from tradingbot.journal import closed_trade_multiplier, closed_trade_prices
 from tradingbot.paths import dated_dir
+from tradingbot.ibkr.num import num, bars_df
 
 logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
@@ -106,13 +107,13 @@ def section_account(day: date, ib) -> str:
                f"so a journal-vs-IBKR gap of about the commissions is expected, not a bug:\n\n" + md_table(ct))
     out.append("\n" + strategy_pnl(day))
     if ib is not None:
-        pos = [dict(symbol=p.contract.localSymbol or p.contract.symbol, type=p.contract.secType, qty=p.position,
-                    avg_price=round(p.avgCost / float(p.contract.multiplier or 1), 2))
-               for p in ib.positions() if p.position != 0]
+        pos = [dict(symbol=p.contract.localSymbol or p.contract.symbol, type=p.contract.secType, qty=num(p.position),
+                    avg_price=round(num(p.avgCost) / float(p.contract.multiplier or 1), 2))
+               for p in ib.positions() if num(p.position) != 0]
         out.append("\nOpen positions now:\n\n" + md_table(pd.DataFrame(pos)))
         orders = [dict(symbol=t.contract.localSymbol or t.contract.symbol, action=t.order.action,
-                       qty=t.order.totalQuantity, type=t.order.orderType, aux=t.order.auxPrice,
-                       lmt=t.order.lmtPrice, status=t.orderStatus.status) for t in ib.reqAllOpenOrders()]
+                       qty=num(t.order.totalQuantity), type=t.order.orderType, aux=num(t.order.auxPrice),
+                       lmt=num(t.order.lmtPrice), status=t.orderStatus.status) for t in ib.reqAllOpenOrders()]
         out.append("\nOpen orders now:\n\n" + md_table(pd.DataFrame(orders)))
     return "\n".join(out)
 
@@ -338,7 +339,7 @@ def model_replay(day: date, ib) -> pd.DataFrame | None:
     vix_c = Index("VIX", "CBOE")
     ib.qualifyContracts(vix_c)
     from ib_async import util
-    vdf = util.df(ib.reqHistoricalData(vix_c, "", "2 D", "5 mins", "TRADES", True, formatDate=2))
+    vdf = bars_df(ib.reqHistoricalData(vix_c, "", "2 D", "5 mins", "TRADES", True, formatDate=2))
     vdf = vdf.set_index("date")
     vdf.index = pd.to_datetime(vdf.index, utc=True).tz_convert(ET)
     vol = vix_vol_series(spy.index, vdf["close"])

@@ -22,6 +22,7 @@ from tradingbot.ownership import resolve_ownership
 from tradingbot.protection import cancel_orphan_stops, ensure_stops_by_symbol
 from tradingbot.risk import can_open_new_position
 from tradingbot.strategy.factory import build_strategy
+from tradingbot.ibkr.num import num
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
@@ -44,14 +45,14 @@ def main() -> None:
         # manual trade or another strategy's position, even on the watchlist.
         held = {
             p.contract.symbol: p for p in client.positions()
-            if p.position != 0 and p.contract.secType == "STK"
+            if num(p.position) != 0 and p.contract.secType == "STK"
         }
         open_order_symbols = {t.contract.symbol for t in client.ib.reqAllOpenOrders()}
         ownership = resolve_ownership(journal, STRATEGY, set(held), open_order_symbols)
         open_positions = {s: held[s] for s in ownership.mine}
         # Every owned position must have a working stop; anything already
         # through its 10% level without one is sold (see protection.py).
-        cancel_orphan_stops(client.ib, {s for s, p in held.items() if p.position > 0})
+        cancel_orphan_stops(client.ib, {s for s, p in held.items() if num(p.position) > 0})
         stop_audit_sold = ensure_stops_by_symbol(client.ib, journal, open_positions, r.stock_stop_pcts(open_positions),
                                                  settings.stop_loss_pct, "run_ibkr_bot")
         for symbol in stop_audit_sold:
@@ -62,7 +63,7 @@ def main() -> None:
         gate = control.Gate(STRATEGY, logger)
         if gate.wants_close():
             from tradingbot.stock_close import close_owned
-            close_owned(client.ib, journal, STRATEGY, {s: p.position for s, p in held.items()})
+            close_owned(client.ib, journal, STRATEGY, {s: num(p.position) for s, p in held.items()})
             gate.close_done()
             return
         if gate.stopped() and not open_positions:
@@ -93,7 +94,7 @@ def main() -> None:
             held = symbol in open_positions
 
             if held and signal.action == "EXIT":
-                qty = int(open_positions[symbol].position)
+                qty = int(num(open_positions[symbol].position))
                 trade = place_market_sell(client.ib, symbol, qty)
                 journal.log_order(symbol, "SELL", qty, "MKT", broker="IBKR", status="submitted")
                 logger.info("EXIT %s x%d (%s)", symbol, qty, signal.reason)

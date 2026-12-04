@@ -52,6 +52,7 @@ from tradingbot.options.live_chain import get_quote, get_quote_lenient, get_real
 from tradingbot.options.live_condor import _combo_contract, wait_for_fill
 from tradingbot.position_guard import held_qty
 from tradingbot.strategy.trend_join import completed_bars
+from tradingbot.ibkr.num import num
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logging.getLogger("ib_async").setLevel(logging.WARNING)
@@ -164,9 +165,9 @@ def open_spread(ib, journal: Journal, cfg: CreditOrbConfig, sig, chain, symbol: 
         if not done:
             ib.cancelOrder(trade.order)
             ib.sleep(2)
-        got = int(trade.orderStatus.filled)
+        got = int(num(trade.orderStatus.filled))
         if got:
-            credit_fill = (credit_fill * filled_qty + abs(trade.orderStatus.avgFillPrice) * got) / (filled_qty + got)
+            credit_fill = (credit_fill * filled_qty + abs(num(trade.orderStatus.avgFillPrice)) * got) / (filled_qty + got)
             filled_qty += got
         if filled_qty >= n:
             break
@@ -192,10 +193,10 @@ def _close_fills(pos: dict) -> tuple[int, float]:
     reading them again at the end counts late fills too."""
     filled, cost_sum = 0, 0.0
     for t in pos.get("close_trades", []):
-        got = int(t.orderStatus.filled or 0)
+        got = int(num(t.orderStatus.filled) or 0)
         if got:
             filled += got
-            cost_sum += abs(t.orderStatus.avgFillPrice) * got
+            cost_sum += abs(num(t.orderStatus.avgFillPrice)) * got
     return filled, (cost_sum / filled if filled else 0.0)
 
 
@@ -242,7 +243,7 @@ def close_spread(ib, journal: Journal, pos: dict, symbol: str, reason: str) -> b
     if not done:
         ib.cancelOrder(trade.order)
         ib.sleep(2)
-    got = int(trade.orderStatus.filled)
+    got = int(num(trade.orderStatus.filled))
     pos["close_attempts"] += 1
     # The journal keeps the original size (contracts traded); what's left to
     # close is traded minus every close order's fills (late fills included),

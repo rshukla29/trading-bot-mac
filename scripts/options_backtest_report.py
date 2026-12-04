@@ -29,6 +29,7 @@ MAX_INSTRUMENTS = 100  # defensive cap on symbols requested from IBKR in one run
 
 def fetch_intraday_bars(ib, symbol: str, bar_minutes: int, duration: str):
     from ib_async import Stock, util
+    from tradingbot.ibkr.num import bars_df
 
     contract = Stock(symbol, "SMART", "USD")
     ib.qualifyContracts(contract)
@@ -41,7 +42,7 @@ def fetch_intraday_bars(ib, symbol: str, bar_minutes: int, duration: str):
         useRTH=True,
         formatDate=1,  # exchange-local tz-aware timestamps, so 15:55 means 15:55 ET
     )
-    df = util.df(bars)
+    df = bars_df(bars)
     if df is None or df.empty:
         raise ValueError(f"No intraday bars returned for {symbol}")
     df = df.set_index("date")

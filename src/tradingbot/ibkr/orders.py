@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 
 from ib_async import IB, MarketOrder, Stock, StopOrder, Trade
+from tradingbot.ibkr.num import num
 
 logger = logging.getLogger(__name__)
 
@@ -22,7 +23,7 @@ def await_ack(ib: IB, trades: list, timeout: float = 5.0) -> bool:
     for t in trades:
         if t.orderStatus.status in ("PendingSubmit", ""):
             logger.error("Order not acknowledged by IBKR after %.0fs: %s %s x%s %s", timeout,
-                         t.order.action, t.contract.symbol, t.order.totalQuantity, t.order.orderType)
+                         t.order.action, t.contract.symbol, num(t.order.totalQuantity), t.order.orderType)
     return False
 
 
@@ -90,7 +91,7 @@ def place_market_sell(ib: IB, symbol: str, quantity: int) -> Trade | None:
     short."""
     contract = Stock(symbol, "SMART", "USD")
     ib.qualifyContracts(contract)
-    held = next((p.position for p in ib.positions() if p.contract.symbol == symbol and p.contract.secType == "STK"), 0)
+    held = next((num(p.position) for p in ib.positions() if p.contract.symbol == symbol and p.contract.secType == "STK"), 0)
     quantity = max(0, int(min(quantity, held)))  # never sell into a short
     if quantity == 0:
         logger.warning("Not selling %s: nothing held at IBKR", symbol)

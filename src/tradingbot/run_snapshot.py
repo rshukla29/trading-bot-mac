@@ -38,6 +38,7 @@ from tradingbot.paths import dated_dir
 from tradingbot.position_guard import intended_short_conids, unexpected_shorts
 from tradingbot.protection import orphan_stops, working_stop_qty_by_symbol
 from tradingbot.strategy_pnl import strategy_pnl
+from tradingbot.ibkr.num import num
 
 logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
@@ -98,7 +99,7 @@ def get_closed_fills_today(ib: IB, today: date) -> list[Fill]:
     today_str = today.strftime("%Y%m%d") + "-00:00:00"
     ib.reqExecutions(ExecutionFilter(time=today_str))
     ib.sleep(2)
-    return [f for f in ib.fills() if f.commissionReport and f.commissionReport.realizedPNL != 0.0]
+    return [f for f in ib.fills() if f.commissionReport and num(f.commissionReport.realizedPNL) != 0.0]
 
 
 def persist_closed_fills(journal: Journal, fills: list[Fill], today: date) -> list[ClosedTrade]:
@@ -110,10 +111,10 @@ def persist_closed_fills(journal: Journal, fills: list[Fill], today: date) -> li
         trade = ClosedTrade(
             symbol=_describe_contract(f.contract),
             side=f.execution.side,
-            quantity=f.execution.shares,
-            price=f.execution.price,
-            realized_pnl=f.commissionReport.realizedPNL,
-            commission=f.commissionReport.commission,
+            quantity=num(f.execution.shares),
+            price=num(f.execution.price),
+            realized_pnl=num(f.commissionReport.realizedPNL),
+            commission=num(f.commissionReport.commission, None),  # None: IBKR hasn't sent it
         )
         journal.record_closed_trade(
             f.execution.execId, today.isoformat(), trade.symbol, trade.side, trade.quantity, trade.price,
@@ -138,7 +139,7 @@ def avg_price(p) -> float:
         mult = float(p.contract.multiplier or 1)
     except (TypeError, ValueError):
         mult = 1.0
-    return p.averageCost / (mult or 1.0)
+    return num(p.averageCost) / (mult or 1.0)
 
 
 def _render_positions_section(portfolio) -> tuple[list[str], float]:
@@ -154,12 +155,12 @@ def _render_positions_section(portfolio) -> tuple[list[str], float]:
     total_unrealized = 0.0
     for p in portfolio:
         desc = _describe_contract(p.contract)
-        total_unrealized += p.unrealizedPNL
+        total_unrealized += num(p.unrealizedPNL)
         parts.append(
-            f"<tr><td>{escape(desc)}</td><td>{p.position:.0f}</td>"
-            f"<td>{avg_price(p):.2f}</td><td>{p.marketPrice:.2f}</td>"
-            f"<td>{p.marketValue:.2f}</td>"
-            f"<td class='{_pnl_class(p.unrealizedPNL)}'>{p.unrealizedPNL:.2f}</td></tr>"
+            f"<tr><td>{escape(desc)}</td><td>{num(p.position):.0f}</td>"
+            f"<td>{avg_price(p):.2f}</td><td>{num(p.marketPrice):.2f}</td>"
+            f"<td>{num(p.marketValue):.2f}</td>"
+            f"<td class='{_pnl_class(num(p.unrealizedPNL))}'>{num(p.unrealizedPNL):.2f}</td></tr>"
         )
     parts.append(
         f"<tr><td colspan='5'><b>TOTAL</b></td>"
@@ -194,7 +195,7 @@ def _render_stop_coverage_section(portfolio, orders, owners: dict[str, str]) -> 
     stop_px: dict[str, float] = {}
     for t in orders:
         if t.contract.secType == "STK" and t.order.action == "SELL" and t.order.orderType == "STP":
-            stop_px[t.contract.symbol] = t.order.auxPrice
+            stop_px[t.contract.symbol] = num(t.order.auxPrice)
 
     unprotected = []
     parts.append(
@@ -207,21 +208,21 @@ def _render_stop_coverage_section(portfolio, orders, owners: dict[str, str]) -> 
         covered = stop_qty.get(sym, 0.0)
         if owner == "manual":
             status = "manual — not managed by bots"
-        elif covered >= p.position:
+        elif covered >= num(p.position):
             status = "protected"
         else:
             status = "<span class='warn'>UNPROTECTED</span>"
             unprotected.append(sym)
         price = f"{stop_px[sym]:.2f}" if sym in stop_px else "—"
         parts.append(
-            f"<tr><td>{escape(sym)}</td><td>{escape(owner)}</td><td>{p.position:.0f}</td>"
+            f"<tr><td>{escape(sym)}</td><td>{escape(owner)}</td><td>{num(p.position):.0f}</td>"
             f"<td>{covered:.0f}</td><td>{price}</td><td>{status}</td></tr>"
         )
     parts.append("</table>")
-    held = {p.contract.symbol for p in stocks if p.position > 0}
+    held = {p.contract.symbol for p in stocks if num(p.position) > 0}
     orphans = orphan_stops(orders, held)
     if orphans:
-        names = ", ".join(f"{t.contract.symbol} SELL {t.order.totalQuantity:.0f} @ {t.order.auxPrice:.2f}" for t in orphans)
+        names = ", ".join(f"{t.contract.symbol} SELL {num(t.order.totalQuantity):.0f} @ {num(t.order.auxPrice):.2f}" for t in orphans)
         parts.insert(1, f"<p class='warn'>WARNING: stop orders with no position behind them (would open a short "
                         f"if triggered): {escape(names)}. Cancel them.</p>")
     if unprotected:
@@ -398,7 +399,7 @@ def build_report(
     account = accounts[0] if accounts else ""
 
     orders = ib.reqAllOpenOrders()
-    portfolio = [p for p in ib.portfolio() if p.position != 0]
+    portfolio = [p for p in ib.portfolio() if num(p.position) != 0]
 
     pnl = ib.reqPnL(account)
     ib.sleep(2)
@@ -422,10 +423,10 @@ def build_report(
         )
         for t in orders:
             desc = _describe_contract(t.contract)
-            price = t.order.lmtPrice or t.order.auxPrice
+            price = num(t.order.lmtPrice) or num(t.order.auxPrice)
             parts.append(
                 f"<tr><td>{escape(desc)}</td><td>{escape(t.order.action)}</td>"
-                f"<td>{t.order.totalQuantity:.0f}</td><td>{escape(t.order.orderType)}</td>"
+                f"<td>{num(t.order.totalQuantity):.0f}</td><td>{escape(t.order.orderType)}</td>"
                 f"<td>{price:.2f}</td><td>{escape(t.orderStatus.status)}</td></tr>"
             )
         parts.append("</table>")
@@ -438,7 +439,7 @@ def build_report(
     parts.extend(_render_fib_section(fib_rows(ib, ["SPY"] + [s for s in stock_syms if s != "SPY"])))
     shorts = unexpected_shorts(portfolio, allowed_short_conids or set())
     if shorts:
-        names = ", ".join(f"{_describe_contract(p.contract)} {p.position:.0f}" for p in shorts)
+        names = ", ".join(f"{_describe_contract(p.contract)} {num(p.position):.0f}" for p in shorts)
         parts.insert(2, f"<p class='warn'>WARNING: unintended short positions (only iron condor "
                         f"sold legs should be negative): {escape(names)}</p>")
 
@@ -485,7 +486,7 @@ def build_period_report(client: IBKRClient, journal: Journal, period_label: str,
     account = accounts[0] if accounts else ""
     today = date.today()
 
-    portfolio = [p for p in ib.portfolio() if p.position != 0]
+    portfolio = [p for p in ib.portfolio() if num(p.position) != 0]
     closed_trades = _closed_trades_from_journal_rows(
         journal.closed_trades_between(period_start.isoformat(), today.isoformat())
     )

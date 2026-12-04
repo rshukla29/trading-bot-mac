@@ -26,6 +26,7 @@ from tradingbot.ibkr.data import fetch_daily_bars
 from tradingbot.ibkr.orders import cancel_stop_orders, place_market_sell
 from tradingbot.journal import Journal
 from tradingbot.risk import ladder_stop
+from tradingbot.ibkr.num import num
 
 logger = logging.getLogger(__name__)
 
@@ -120,7 +121,7 @@ def cancel_orphan_stops(ib: IB, held_symbols: set[str]) -> list[str]:
     for t in orphan_stops(ib.reqOpenOrders(), held_symbols):
         logger.warning(
             "%s: cancelling orphan stop (SELL %d @ %.2f) — no position left to protect",
-            t.contract.symbol, t.order.totalQuantity, t.order.auxPrice,
+            t.contract.symbol, num(t.order.totalQuantity), num(t.order.auxPrice),
         )
         ib.cancelOrder(t.order)
         cancelled.append(t.contract.symbol)
@@ -135,7 +136,7 @@ def working_stop_qty_by_symbol(trades) -> dict[str, float]:
     for t in trades:
         o = t.order
         if t.contract.secType == "STK" and o.action == "SELL" and o.orderType == "STP":
-            qty[t.contract.symbol] = qty.get(t.contract.symbol, 0.0) + o.totalQuantity
+            qty[t.contract.symbol] = qty.get(t.contract.symbol, 0.0) + num(o.totalQuantity)
     return qty
 
 
@@ -162,7 +163,7 @@ def ensure_protective_stops(
     exiting = symbols_with_pending_exit(ib.reqAllOpenOrders())
     sold: set[str] = set()
     for symbol, pos in positions.items():
-        qty = int(pos.position)
+        qty = int(num(pos.position))
         if symbol in exiting:
             logger.info("%s: exit order already working — no stop needed", symbol)
             continue
@@ -171,7 +172,7 @@ def ensure_protective_stops(
         except Exception:
             logger.exception("%s: stop audit couldn't get a price — placing stop without the price check", symbol)
             last = float("inf")
-        check = check_protection(pos.avgCost, last, qty, stops.get(symbol, 0.0), stop_loss_pct)
+        check = check_protection(num(pos.avgCost), last, qty, stops.get(symbol, 0.0), stop_loss_pct)
 
         if check.action == "ok":
             continue

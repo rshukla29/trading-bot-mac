@@ -20,13 +20,14 @@ import logging
 from ib_async import IB, MarketOrder
 
 from tradingbot.journal import Journal
+from tradingbot.ibkr.num import num
 
 logger = logging.getLogger(__name__)
 
 
 def held_qty(ib: IB, con_id: int) -> float:
     """Current IBKR position for a contract (0 if none)."""
-    return next((p.position for p in ib.positions() if p.contract.conId == con_id), 0.0)
+    return next((num(p.position) for p in ib.positions() if p.contract.conId == con_id), 0.0)
 
 
 def clamp_sell_qty(wanted: float, held: float) -> int:
@@ -48,14 +49,14 @@ def intended_short_conids(journal: Journal) -> set[int]:
 
 def unexpected_shorts(positions, allowed_conids: set[int]) -> list:
     """Every negative position that isn't an intended condor short leg."""
-    return [p for p in positions if p.position < 0 and p.contract.conId not in allowed_conids]
+    return [p for p in positions if num(p.position) < 0 and p.contract.conId not in allowed_conids]
 
 
 def buy_back(ib: IB, position) -> object:
     """Market BUY to flatten an unintended short."""
     contract = position.contract
     contract.exchange = contract.exchange or "SMART"
-    qty = abs(position.position)
+    qty = abs(num(position.position))
     logger.error(
         "UNINTENDED SHORT %s x%d — buying back at market",
         contract.localSymbol or contract.symbol, qty,

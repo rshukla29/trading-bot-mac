@@ -59,6 +59,7 @@ from tradingbot.options.live_condor import (
 )
 from tradingbot.options.pricing import realized_volatility
 from tradingbot.position_guard import held_qty
+from tradingbot.ibkr.num import num
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logging.getLogger("ib_async").setLevel(logging.WARNING)  # its own wrapper logs every tick/portfolio update at INFO
@@ -188,8 +189,8 @@ def manage_position(ib, journal: Journal, symbol: str, pos, force_reason: str | 
 
 def _filled(trades) -> tuple[int, float]:
     """(contracts filled, sum of fill price x contracts) over close orders."""
-    n = sum(int(t.orderStatus.filled or 0) for t in trades)
-    return n, sum(abs(t.orderStatus.avgFillPrice or 0.0) * int(t.orderStatus.filled or 0) for t in trades)
+    n = sum(int(num(t.orderStatus.filled) or 0) for t in trades)
+    return n, sum(abs(num(t.orderStatus.avgFillPrice) or 0.0) * int(num(t.orderStatus.filled) or 0) for t in trades)
 
 
 def maybe_open_new_position(ib, journal: Journal, symbol: str, equity: float) -> None:
@@ -247,9 +248,9 @@ def maybe_open_new_position(ib, journal: Journal, symbol: str, equity: float) ->
         if not wait_for_fill(ib, trade, timeout=60):
             ib.cancelOrder(trade.order)
             ib.sleep(2)
-        got = int(trade.orderStatus.filled)
+        got = int(num(trade.orderStatus.filled))
         if got:
-            credit_sum += abs(trade.orderStatus.avgFillPrice) * got
+            credit_sum += abs(num(trade.orderStatus.avgFillPrice)) * got
             filled_n += got
         if filled_n == contracts:
             break

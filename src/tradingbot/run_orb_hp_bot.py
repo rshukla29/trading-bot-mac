@@ -51,6 +51,7 @@ from tradingbot.options.orb_hp_strategy import CALL, PUT, HpParams, candle_exit,
 from tradingbot.position_guard import clamp_sell_qty, held_qty
 from tradingbot.run_orb_bot import ET, _now_et, _price, _quote, _rehydrate_option, stop_streams
 from tradingbot.strategy.trend_join import completed_bars
+from tradingbot.ibkr.num import num
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logging.getLogger("ib_async").setLevel(logging.WARNING)
@@ -156,13 +157,13 @@ def enter(ib, journal: Journal, state: dict, pend: dict, spot: float, equity: fl
     if not wait_for_fill(ib, trade):
         ib.cancelOrder(trade.order)
         ib.sleep(2)
-        done = int(trade.orderStatus.filled)
+        done = int(num(trade.orderStatus.filled))
         if not done:
             logger.warning("ORB-0DTE-HP buy did not fill (status=%s) — cancelled", trade.orderStatus.status)
             return None
         logger.warning("ORB-0DTE-HP buy filled %d of %d before cancel — managing %d", done, contracts, done)
         contracts = done
-    fill = trade.orderStatus.avgFillPrice
+    fill = num(trade.orderStatus.avgFillPrice)
     pid = journal.open_orb_position(symbol, datetime.now(timezone.utc).isoformat(), contract.lastTradeDateOrContractMonth,
                                     contract.strike, right, contract.conId, fill, contracts,
                                     pend["sma50"], pend["sma200"], table=TABLE)
@@ -203,20 +204,20 @@ def check_exit(ib, journal: Journal, state: dict, pos: dict, force_reason: str |
     if not wait_for_fill(ib, trade):
         ib.cancelOrder(trade.order)
         ib.sleep(2)
-        done = int(trade.orderStatus.filled)
+        done = int(num(trade.orderStatus.filled))
         pos["exit_attempts"] = pos.get("exit_attempts", 0) + 1
         if done:
-            pos["partial_pnl"] = partial + (trade.orderStatus.avgFillPrice - pos["entry_premium"]) * done * CONTRACT_MULTIPLIER
+            pos["partial_pnl"] = partial + (num(trade.orderStatus.avgFillPrice) - pos["entry_premium"]) * done * CONTRACT_MULTIPLIER
             pos["contracts"] -= done
             journal.record_orb_partial_exit(pos["id"], pos["contracts"], pos["partial_pnl"], table=TABLE)
         logger.warning("ORB-0DTE-HP sell filled %d of %d before cancel — %d left, retrying at the bid",
                        done, qty, pos["contracts"])
         if pos["contracts"] <= 0:
-            journal.close_orb_position(pos["id"], now_iso, trade.orderStatus.avgFillPrice, reason,
+            journal.close_orb_position(pos["id"], now_iso, num(trade.orderStatus.avgFillPrice), reason,
                                        pos["partial_pnl"], table=TABLE)
             return True
         return False
-    fill = trade.orderStatus.avgFillPrice
+    fill = num(trade.orderStatus.avgFillPrice)
     pnl = partial + (fill - pos["entry_premium"]) * qty * CONTRACT_MULTIPLIER
     journal.close_orb_position(pos["id"], now_iso, fill, reason, pnl, table=TABLE)
     journal.log_order(state["symbol"], "CLOSE_ORB_HP", qty, "OPT", broker="IBKR", status="filled")

@@ -24,6 +24,7 @@ from pathlib import Path
 
 import pandas as pd
 from ib_async import IB, Stock, util
+from tradingbot.ibkr.num import bars_df
 
 from tradingbot.config import settings
 from tradingbot.options.backtest import run_options_backtest
@@ -54,7 +55,7 @@ def fetch_history(symbol: str, years: int, refresh: bool) -> pd.DataFrame:
                 contract, endDateTime=end, durationStr=CHUNK, barSizeSetting="5 mins",
                 whatToShow="TRADES", useRTH=True, formatDate=2, timeout=300,
             )
-            df = util.df(bars)
+            df = bars_df(bars)
             if df is None or df.empty:
                 print(f"  chunk {n + 1}: no data, stopping")
                 break

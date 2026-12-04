@@ -123,7 +123,7 @@ def test_bracket_exits_are_one_cancels_other():
     place_bracket(ib, SimpleNamespace(), 32, 100.25, 104.9)
     parent, take, stop = placed
     assert parent.action == "BUY" and not parent.transmit and stop.transmit
-    assert take.lmtPrice == 104.9 and stop.auxPrice == 100.25
+    assert float(take.lmtPrice) == 104.9 and float(stop.auxPrice) == 100.25  # Decimal under ib_async 3
     assert take.parentId == stop.parentId == parent.orderId and take.ocaGroup == stop.ocaGroup
 
 

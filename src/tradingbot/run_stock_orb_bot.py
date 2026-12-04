@@ -60,6 +60,7 @@ from tradingbot.strategy.stock_orb import (
     time_machine_summary,
 )
 from tradingbot.strategy.trend_join import completed_bars
+from tradingbot.ibkr.num import num
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logging.getLogger("ib_async").setLevel(logging.WARNING)
@@ -141,7 +142,7 @@ def yahoo_hits(symbols: list[str], now: pd.Timestamp) -> list[tuple[str, Trigger
 
 
 def excluded_symbols(client: IBKRClient, journal: Journal, today: str) -> set[str]:
-    held = {p.contract.symbol for p in client.positions() if p.position != 0 and p.contract.secType == "STK"}
+    held = {p.contract.symbol for p in client.positions() if num(p.position) != 0 and p.contract.secType == "STK"}
     return (set(settings.symbols) | set(settings.rsi2_symbols) | held
             | {r["symbol"] for r in journal.stock_orb_rows_on(today)}
             | set(journal.trend_join_symbols_traded_on(today)))
@@ -226,7 +227,7 @@ def try_enter(ib: IB, journal: Journal, yahoo_sym: str, now: pd.Timestamp, today
         ib.cancelOrder(parent.order)
         record("not_filled")
         return None
-    fill = parent.orderStatus.avgFillPrice
+    fill = num(parent.orderStatus.avgFillPrice)
     journal.log_order(sym, "BUY", qty, "MKT+STP+LMT", broker="IBKR", status="filled", stop_price=plan.stop,
                       broker_order_id=str(parent.order.orderId))
     pid = journal.open_stock_orb_position(
@@ -290,17 +291,17 @@ def pre_trade_time_machine(sym: str, plan, trig: Trigger, wait=None) -> tuple[st
 # --------------------------------------------------------------------------
 
 def _filled(t: Trade | None) -> int:
-    return int(t.orderStatus.filled) if t is not None else 0
+    return int(num(t.orderStatus.filled)) if t is not None else 0
 
 
 def check_exits(journal: Journal, pos: LivePosition) -> bool:
     """True once the stop or the target has fully filled at IBKR."""
     for trade, reason in ((pos.stop_trade, "stop"), (pos.target_trade, "target")):
         if trade is not None and trade.orderStatus.status == "Filled":
-            px = trade.orderStatus.avgFillPrice or (pos.stop if reason == "stop" else pos.target)
+            px = num(trade.orderStatus.avgFillPrice) or (pos.stop if reason == "stop" else pos.target)
             other = pos.target_trade if reason == "stop" else pos.stop_trade
             # A partial fill on the other leg before the OCA cancel is rare but possible.
-            other_qty, other_px = _filled(other), (other.orderStatus.avgFillPrice if other is not None else 0.0)
+            other_qty, other_px = _filled(other), (num(other.orderStatus.avgFillPrice) if other is not None else 0.0)
             pnl = (px - pos.entry) * (pos.qty - other_qty) + (other_px - pos.entry) * other_qty
             journal.close_stock_orb_position(pos.id, px, reason, pnl)
             journal.log_order(pos.symbol, "SELL", pos.qty, "STP" if reason == "stop" else "LMT", broker="IBKR",
@@ -319,7 +320,7 @@ def flatten(ib: IB, journal: Journal, pos: LivePosition, reason: str) -> bool:
         return True
     done = _filled(pos.stop_trade) + _filled(pos.target_trade)
     qty = clamp_sell_qty(pos.qty - done, held_qty(ib, pos.contract.conId))
-    pnl = sum((t.orderStatus.avgFillPrice - pos.entry) * _filled(t) for t in (pos.stop_trade, pos.target_trade)
+    pnl = sum((num(t.orderStatus.avgFillPrice) - pos.entry) * _filled(t) for t in (pos.stop_trade, pos.target_trade)
               if t is not None and _filled(t))
     if qty == 0:
         journal.close_stock_orb_position(pos.id, pos.entry, "already_flat", pnl)
@@ -333,7 +334,7 @@ def flatten(ib: IB, journal: Journal, pos: LivePosition, reason: str) -> bool:
         pos.stop_trade = ib.placeOrder(pos.contract, StopOrder("SELL", qty, pos.stop, tif="DAY"))
         pos.target_trade = None
         return False
-    px = trade.orderStatus.avgFillPrice
+    px = num(trade.orderStatus.avgFillPrice)
     pnl += (px - pos.entry) * qty
     journal.close_stock_orb_position(pos.id, px, reason, pnl)
     journal.log_order(pos.symbol, "SELL", qty, "MKT", broker="IBKR", status="filled")
@@ -342,7 +343,7 @@ def flatten(ib: IB, journal: Journal, pos: LivePosition, reason: str) -> bool:
 
 
 def recover_positions(ib: IB, client: IBKRClient, journal: Journal) -> list[LivePosition]:
-    held = {p.contract.symbol: int(p.position) for p in client.positions() if p.contract.secType == "STK"}
+    held = {p.contract.symbol: int(num(p.position)) for p in client.positions() if p.contract.secType == "STK"}
     ib.reqOpenOrders()
     open_trades = {t.order.orderId: t for t in ib.openTrades()}
     out = []

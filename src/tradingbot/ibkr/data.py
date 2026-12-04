@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pandas as pd
 from ib_async import IB, Stock, util
+from tradingbot.ibkr.num import bars_df
 
 
 def fetch_daily_bars(ib: IB, symbol: str, duration: str = "2 Y") -> pd.DataFrame:
@@ -17,7 +18,7 @@ def fetch_daily_bars(ib: IB, symbol: str, duration: str = "2 Y") -> pd.DataFrame
         useRTH=True,
         formatDate=1,
     )
-    df = util.df(bars)
+    df = bars_df(bars)
     if df is None or df.empty:
         raise ValueError(f"No historical data returned for {symbol}")
     df = df.set_index("date")
@@ -47,7 +48,7 @@ def fetch_intraday_bars(
         useRTH=use_rth,  # False includes pre/post-market bars (4:00-20:00 ET)
         formatDate=2,  # UTC; converted to America/New_York below
     )
-    df = util.df(bars)
+    df = bars_df(bars)
     if df is None or df.empty:
         raise ValueError(f"No intraday historical data returned for {symbol}")
     df = df.set_index("date")

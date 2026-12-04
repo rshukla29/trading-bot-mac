@@ -47,6 +47,7 @@ def load(name: str) -> pd.DataFrame:
 def update(name: str, kind: str) -> None:
     """Append the 5-min bars from the cache's end to now (1-month requests)."""
     from ib_async import IB, Index, Stock, util
+    from tradingbot.ibkr.num import bars_df
     df = load(name)
     ib = IB()
     ib.connect(settings.ibkr_host, settings.ibkr_port, clientId=RESEARCH_CLIENT_ID, readonly=True, timeout=15)
@@ -55,7 +56,7 @@ def update(name: str, kind: str) -> None:
         ib.qualifyContracts(c)
         chunks, end = [], ""
         while True:
-            bars = util.df(ib.reqHistoricalData(c, endDateTime=end, durationStr="1 M", barSizeSetting="5 mins",
+            bars = bars_df(ib.reqHistoricalData(c, endDateTime=end, durationStr="1 M", barSizeSetting="5 mins",
                                                 whatToShow="TRADES", useRTH=kind == "stock", formatDate=2, timeout=300))
             if bars is None or bars.empty:
                 break

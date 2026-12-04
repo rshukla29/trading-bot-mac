@@ -29,6 +29,7 @@ from zoneinfo import ZoneInfo
 
 from tradingbot import schedule_times
 from tradingbot.config import Settings, settings as _settings
+from tradingbot.ibkr.num import num
 
 logger = logging.getLogger(__name__)
 ET = ZoneInfo("America/New_York")
@@ -575,7 +576,7 @@ class StrategyRules:
 
     def stock_stop_pcts(self, positions: dict) -> dict[str, float]:
         """Each position's stop as a fraction of its cost ({symbol: Position})."""
-        return {s: self.stop_fraction(p.avgCost) for s, p in positions.items() if p is not None}
+        return {s: self.stop_fraction(num(p.avgCost)) for s, p in positions.items() if p is not None}
 
     def daily_limit(self, capital: float) -> float | None:
         return self._amount("daily", capital)

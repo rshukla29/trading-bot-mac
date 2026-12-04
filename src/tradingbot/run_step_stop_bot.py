@@ -37,6 +37,7 @@ from tradingbot.ibkr.client import IBKRClient
 from tradingbot.journal import Journal
 from tradingbot.protection import cancel_orphan_stops, ensure_stops_by_symbol, raise_stop_to
 from tradingbot.stock_close import close_owned
+from tradingbot.ibkr.num import num, order_value
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logging.getLogger("ib_async").setLevel(logging.WARNING)
@@ -58,7 +59,7 @@ def owned_positions(client: IBKRClient, journal: Journal) -> dict:
     owned = set().union(*(journal.owned_stocks(s) for s in STRATEGIES))
     return {
         p.contract.symbol: p for p in client.positions()
-        if p.position > 0 and p.contract.secType == "STK" and p.contract.symbol in owned
+        if num(p.position) > 0 and p.contract.secType == "STK" and p.contract.symbol in owned
     }
 
 
@@ -75,7 +76,7 @@ def rules_by_symbol(journal: Journal) -> dict[str, rules.StrategyRules]:
 def stop_pct_by_symbol(journal: Journal, positions: dict) -> dict[str, float]:
     """Each owned position's max loss below cost, from its strategy's rules."""
     by = rules_by_symbol(journal)
-    return {s: by[s].stop_fraction(p.avgCost) or settings.stop_loss_pct for s, p in positions.items() if s in by}
+    return {s: by[s].stop_fraction(num(p.avgCost)) or settings.stop_loss_pct for s, p in positions.items() if s in by}
 
 
 def main() -> None:
@@ -108,14 +109,14 @@ def main() -> None:
             # can cancel those positions' stops, so it does the selling.
             for strategy in STRATEGIES:
                 if control.wants_close(strategy):
-                    held_qty = {p.contract.symbol: p.position for p in client.positions()
-                                if p.position > 0 and p.contract.secType == "STK"}
+                    held_qty = {p.contract.symbol: num(p.position) for p in client.positions()
+                                if num(p.position) > 0 and p.contract.secType == "STK"}
                     close_owned(ib, journal, strategy, held_qty)
                     control.close_done(strategy)
             positions = owned_positions(client, journal)
             by_symbol = rules_by_symbol(journal)
             stop_pct = stop_pct_by_symbol(journal, positions)
-            held = {p.contract.symbol for p in client.positions() if p.position > 0 and p.contract.secType == "STK"}
+            held = {p.contract.symbol for p in client.positions() if num(p.position) > 0 and p.contract.secType == "STK"}
             # A stop only counts as orphaned once its symbol has looked flat
             # on two consecutive ticks: right at the open, a bracket BUY can
             # have filled a moment before IBKR reports the new position.
@@ -144,23 +145,23 @@ def main() -> None:
                         warned_no_stop.add(symbol)
                     continue
 
-                current = max(t.order.auxPrice for t in stops)
+                current = max(num(t.order.auxPrice) for t in stops)
                 r = by_symbol.get(symbol)
                 new_stop = raise_stop_to(
-                    r.ladder_stop(pos.avgCost, price) if r else None, pos.avgCost, price, current,
+                    r.ladder_stop(num(pos.avgCost), price) if r else None, num(pos.avgCost), price, current,
                     settings.step_stop_buffer_pct, max_loss_pct=stop_pct.get(symbol, settings.stop_loss_pct),
                 )
                 if new_stop is None:
                     continue
                 for t in stops:
-                    t.order.auxPrice = new_stop
+                    t.order.auxPrice = order_value(new_stop)
                     ib.placeOrder(t.contract, t.order)
-                gain = (price / pos.avgCost - 1) * 100
+                gain = (price / num(pos.avgCost) - 1) * 100
                 logger.info(
                     "%s: %+.1f%% (price %.2f, cost %.2f) — stop raised %.2f -> %.2f",
-                    symbol, gain, price, pos.avgCost, current, new_stop,
+                    symbol, gain, price, num(pos.avgCost), current, new_stop,
                 )
-                journal.log_order(symbol, "SELL", int(pos.position), "STP_RAISE", broker="IBKR",
+                journal.log_order(symbol, "SELL", int(num(pos.position)), "STP_RAISE", broker="IBKR",
                                   status="modified", stop_price=new_stop)
 
             ib.sleep(TICK_SECONDS)

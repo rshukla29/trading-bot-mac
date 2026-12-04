@@ -72,6 +72,7 @@ from tradingbot.position_guard import (
 )
 from tradingbot.risk import profit_lock_floor, step_trailing_stop
 from tradingbot.strategy.trend_join import completed_bars
+from tradingbot.ibkr.num import num, bars_df
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logging.getLogger("ib_async").setLevel(logging.WARNING)  # its own wrapper logs every tick/portfolio update at INFO
@@ -126,7 +127,7 @@ def _bar_price(ib, contract) -> float:
     bid/ask midpoint for an option)."""
     from ib_async import util
     what = "TRADES" if getattr(contract, "secType", "") == "STK" else "MIDPOINT"
-    df = util.df(ib.reqHistoricalData(contract, "", "1800 S", "1 min", what, True, formatDate=2))
+    df = bars_df(ib.reqHistoricalData(contract, "", "1800 S", "1 min", what, True, formatDate=2))
     if df is None or df.empty:
         raise ValueError(f"No live quote and no recent bars for {getattr(contract, 'localSymbol', '') or contract}")
     return float(df["close"].iloc[-1])
@@ -303,12 +304,12 @@ def check_exit(ib, journal: Journal, symbol: str, underlying: Stock, position: d
     if not wait_for_fill(ib, trade):
         ib.cancelOrder(trade.order)
         ib.sleep(2)  # let a fill that raced the cancel arrive before reading it
-        done = int(trade.orderStatus.filled)
+        done = int(num(trade.orderStatus.filled))
         position["exit_attempts"] = position.get("exit_attempts", 0) + 1
         if done:
             # Partly filled: book it and only try to sell the rest next tick.
             position["partial_pnl"] = partial_pnl + (
-                (trade.orderStatus.avgFillPrice - position["entry_premium"]) * done * CONTRACT_MULTIPLIER
+                (num(trade.orderStatus.avgFillPrice) - position["entry_premium"]) * done * CONTRACT_MULTIPLIER
             )
             position["contracts"] -= done
             journal.record_orb_partial_exit(position["id"], position["contracts"], position["partial_pnl"])
@@ -318,13 +319,13 @@ def check_exit(ib, journal: Journal, symbol: str, underlying: Stock, position: d
         )
         if position["contracts"] <= 0:
             journal.close_orb_position(
-                position["id"], datetime.now(timezone.utc).isoformat(), trade.orderStatus.avgFillPrice,
+                position["id"], datetime.now(timezone.utc).isoformat(), num(trade.orderStatus.avgFillPrice),
                 reason, position["partial_pnl"],
             )
             return True
         return False
 
-    actual_exit = trade.orderStatus.avgFillPrice
+    actual_exit = num(trade.orderStatus.avgFillPrice)
     realized_pnl = partial_pnl + (actual_exit - position["entry_premium"]) * qty * CONTRACT_MULTIPLIER
     journal.close_orb_position(
         position["id"], datetime.now(timezone.utc).isoformat(), actual_exit, reason, realized_pnl,
@@ -431,7 +432,7 @@ def check_entry(
     if not filled:
         ib.cancelOrder(trade.order)
         ib.sleep(2)
-        done = int(trade.orderStatus.filled)
+        done = int(num(trade.orderStatus.filled))
         if not done:
             logger.warning("%s: ORB open order did not fill (status=%s) — cancelled", symbol, trade.orderStatus.status)
             return None
@@ -440,7 +441,7 @@ def check_entry(
         logger.warning("%s: ORB open order filled %d of %d before cancel — managing %d", symbol, done, contracts, done)
         contracts = done
 
-    actual_entry = trade.orderStatus.avgFillPrice
+    actual_entry = num(trade.orderStatus.avgFillPrice)
     position_id = journal.open_orb_position(
         symbol, datetime.now(timezone.utc).isoformat(), contract.lastTradeDateOrContractMonth,
         contract.strike, right, contract.conId, actual_entry, contracts, range_low, range_high,
@@ -491,7 +492,7 @@ def latest_vix(ib) -> float | None:
 def fetch_intraday_bars_contract(ib, contract) -> pd.DataFrame:
     ib.qualifyContracts(contract)
     from ib_async import util
-    df = util.df(ib.reqHistoricalData(contract, "", "1 D", "5 mins", "TRADES", True, formatDate=2))
+    df = bars_df(ib.reqHistoricalData(contract, "", "1 D", "5 mins", "TRADES", True, formatDate=2))
     return df if df is not None else pd.DataFrame()
 
 
@@ -544,15 +545,15 @@ def repair_short_options(ib, journal: Journal, symbols: list[str]) -> None:
         first = _short_first_seen.setdefault(pos.contract.conId, now)
         if first == now:
             logger.warning("%s: short x%d not owned by any bot — buying back if still there in %.0fs",
-                           pos.contract.localSymbol, abs(pos.position), SHORT_GRACE_SECONDS)
+                           pos.contract.localSymbol, abs(num(pos.position)), SHORT_GRACE_SECONDS)
         if now - first < SHORT_GRACE_SECONDS:
             continue
         del _short_first_seen[pos.contract.conId]
         trade = buy_back(ib, pos)
         if wait_for_fill(ib, trade, timeout=60):
             logger.error("%s: unintended short bought back @ %.2f",
-                         pos.contract.localSymbol, trade.orderStatus.avgFillPrice)
-            journal.log_order(pos.contract.symbol, "BUY_TO_CLOSE_SHORT", int(abs(pos.position)), "OPT",
+                         pos.contract.localSymbol, num(trade.orderStatus.avgFillPrice))
+            journal.log_order(pos.contract.symbol, "BUY_TO_CLOSE_SHORT", int(abs(num(pos.position))), "OPT",
                               broker="IBKR", status="filled")
 
 

@@ -304,7 +304,9 @@ def ibkr_checks(out: list[dict] | None = None, timeout: float = 10.0, wait_minut
         bars = ib.reqHistoricalData(spy, "", "1 D", "1 min", "TRADES", True, timeout=20)
         hist_codes = {c: m for _, c, m in errors[start:]}
         if bars:
-            out.append(check("history", "ibkr", "Price history (1-minute bars)", PASS, f"{len(bars)} bars, last {bars[-1].date:%a %H:%M}"))
+            last = bars[-1].date  # ib_async 3 gives UTC, 2.x New York: show New York
+            last = last.astimezone(ET) if getattr(last, "tzinfo", None) else last
+            out.append(check("history", "ibkr", "Price history (1-minute bars)", PASS, f"{len(bars)} bars, last {last:%a %H:%M}"))
         else:
             code = next(iter(hist_codes), None)
             out.append(check("history", "ibkr", "Price history (1-minute bars)", FAIL,

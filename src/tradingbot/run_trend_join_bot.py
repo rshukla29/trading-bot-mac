@@ -59,6 +59,7 @@ from tradingbot.strategy.trend_join import (
     relative_volume,
     split_session,
 )
+from tradingbot.ibkr.num import num, order_value
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logging.getLogger("ib_async").setLevel(logging.WARNING)
@@ -119,7 +120,7 @@ def run_prefilter(today, exclude: set[str]) -> list[GapCandidate]:
 
 
 def excluded_symbols(client: IBKRClient, journal: Journal, today: str) -> set[str]:
-    held = {p.contract.symbol for p in client.positions() if p.position != 0 and p.contract.secType == "STK"}
+    held = {p.contract.symbol for p in client.positions() if num(p.position) != 0 and p.contract.secType == "STK"}
     return set(settings.symbols) | set(settings.rsi2_symbols) | held | set(journal.trend_join_symbols_traded_on(today))
 
 
@@ -168,7 +169,7 @@ def try_enter(
         ib.cancelOrder(parent)
         return None
 
-    fill = parent_trade.orderStatus.avgFillPrice
+    fill = num(parent_trade.orderStatus.avgFillPrice)
     journal.log_order(sym, "BUY", qty, "MKT", broker="IBKR", status="filled", stop_price=stop,
                       broker_order_id=str(parent.orderId))
     # R is measured from the actual fill. If the fill slipped to or below
@@ -199,13 +200,13 @@ def _sell(ib: IB, pos: LivePosition, qty: int) -> float | None:
         logger.error("%s: market SELL %d did not fill (status=%s)", pos.symbol, qty, trade.orderStatus.status)
         ib.cancelOrder(trade.order)
         return None
-    return trade.orderStatus.avgFillPrice
+    return num(trade.orderStatus.avgFillPrice)
 
 
 def _modify_stop(ib: IB, pos: LivePosition, stop_price: float, qty: int) -> None:
     order = pos.stop_trade.order
-    order.auxPrice = stop_price
-    order.totalQuantity = qty
+    order.auxPrice = order_value(stop_price)
+    order.totalQuantity = order_value(qty)
     ib.placeOrder(pos.contract, order)
 
 
@@ -229,7 +230,7 @@ def flatten(ib: IB, journal: Journal, pos: LivePosition, reason: str) -> bool:
 
 
 def stop_filled(journal: Journal, pos: LivePosition) -> bool:
-    price = pos.stop_trade.orderStatus.avgFillPrice or pos.state.stop
+    price = num(pos.stop_trade.orderStatus.avgFillPrice) or pos.state.stop
     pos.realized_pnl += (price - pos.state.entry) * pos.state.remaining
     reason = "trailing_stop" if pos.state.breakeven else "stop_loss"
     journal.close_trend_join_position(pos.id, reason, pos.realized_pnl)
@@ -294,7 +295,7 @@ def manage(ib: IB, journal: Journal, pos: LivePosition, flatten_time: time) -> b
 
 
 def recover_positions(ib: IB, client: IBKRClient, journal: Journal) -> list[LivePosition]:
-    held = {p.contract.symbol: int(p.position) for p in client.positions() if p.contract.secType == "STK"}
+    held = {p.contract.symbol: int(num(p.position)) for p in client.positions() if p.contract.secType == "STK"}
     ib.reqOpenOrders()  # this client's working orders (the stops placed before a restart)
     open_trades = {t.order.orderId: t for t in ib.openTrades()}
     recovered = []

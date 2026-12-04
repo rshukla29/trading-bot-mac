@@ -69,6 +69,7 @@ from tradingbot.sp500_scanner import screen_rsi2_buys
 from tradingbot.stock_close import close_owned
 from tradingbot.risk import can_open_new_position
 from tradingbot.strategy.rsi2_mean_reversion import RSI2MeanReversionStrategy
+from tradingbot.ibkr.num import num
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
@@ -102,14 +103,14 @@ def main() -> None:
         # for its EXIT on a later day after it drops off the scanner.
         held = {
             p.contract.symbol: p for p in client.positions()
-            if p.position != 0 and p.contract.secType == "STK"
+            if num(p.position) != 0 and p.contract.secType == "STK"
         }
         open_order_symbols = {t.contract.symbol for t in client.ib.reqAllOpenOrders()}
         ownership = resolve_ownership(journal, STRATEGY, set(held), open_order_symbols)
         rsi2_positions = {s: held[s] for s in ownership.mine}
         # Every owned position must have a working stop; anything already
         # through its 10% level without one is sold (see protection.py).
-        cancel_orphan_stops(client.ib, {s for s, p in held.items() if p.position > 0})
+        cancel_orphan_stops(client.ib, {s for s, p in held.items() if num(p.position) > 0})
         stop_audit_sold = ensure_stops_by_symbol(client.ib, journal, rsi2_positions, r.stock_stop_pcts(rsi2_positions),
                                                  settings.rsi2_stop_loss_pct, "run_rsi2_bot")
         for symbol in stop_audit_sold:
@@ -117,7 +118,7 @@ def main() -> None:
         logger.info("Equity: %.2f | RSI2 open positions: %s", equity, list(rsi2_positions))
         gate = control.Gate(STRATEGY, logger)
         if gate.wants_close():
-            close_owned(client.ib, journal, STRATEGY, {s: p.position for s, p in held.items()})
+            close_owned(client.ib, journal, STRATEGY, {s: num(p.position) for s, p in held.items()})
             gate.close_done()
             return
         if gate.stopped() and not rsi2_positions:
@@ -178,7 +179,7 @@ def main() -> None:
             held = symbol in rsi2_positions
 
             if held and signal.action == "EXIT":
-                qty = int(rsi2_positions[symbol].position)
+                qty = int(num(rsi2_positions[symbol].position))
                 place_market_sell(client.ib, symbol, qty)
                 journal.log_order(symbol, "SELL", qty, "MKT", broker="IBKR", status="submitted")
                 logger.info("EXIT %s x%d (%s)", symbol, qty, signal.reason)

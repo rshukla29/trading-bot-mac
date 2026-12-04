@@ -4,7 +4,7 @@ bars, and a close with no live option quote must go out at market."""
 from types import SimpleNamespace
 
 import pandas as pd
-from ib_async import BarData, MarketOrder
+from ib_async import BarData
 
 import tradingbot.run_orb_bot as orb
 from tradingbot.options import live_orb
@@ -59,7 +59,7 @@ def test_price_falls_back_to_bar_close_and_warns_once(caplog):
 def test_exit_without_live_option_quote_sells_at_market():
     ib = _IB(spy_bar=752.6, opt_bar=4.9, option_live=False)
     trade, price = live_orb.exit_orb_trade(ib, OPT, 5, quote=orb._quote)
-    assert isinstance(trade.order, MarketOrder) and trade.order.totalQuantity == 5
+    assert trade.order.orderType == "MKT" and trade.order.totalQuantity == 5
     assert price != price  # nan
 
 
@@ -75,5 +75,5 @@ def test_check_exit_works_with_spy_quote_blacked_out(monkeypatch):
     position = dict(id=30, contract=OPT, contracts=5, entry_premium=1.93, right="C",
                     range_low=741.02, range_high=746.80)
     assert orb.check_exit(ib, journal, "SPY", SPY, position) is True
-    assert isinstance(ib.orders[0], MarketOrder)
+    assert ib.orders[0].orderType == "MKT"
     assert closed and closed[0][2] == 5.17

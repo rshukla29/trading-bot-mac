@@ -31,6 +31,7 @@ from tradingbot.config import settings
 from tradingbot.ibkr.client import IBKRClient
 from tradingbot.journal import Journal
 from tradingbot.options.live_orb import CONTRACT_MULTIPLIER, wait_for_fill
+from tradingbot.ibkr.num import num
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logging.getLogger("ib_async").setLevel(logging.WARNING)
@@ -45,14 +46,14 @@ def expiring_today(positions, today: date) -> list:
     stamp = today.strftime("%Y%m%d")
     return [
         p for p in positions
-        if p.contract.secType == "OPT" and p.position != 0 and p.contract.lastTradeDateOrContractMonth == stamp
+        if p.contract.secType == "OPT" and num(p.position) != 0 and p.contract.lastTradeDateOrContractMonth == stamp
     ]
 
 
 def closing_order(position) -> MarketOrder:
     """SELL a long, BUY back a short — always the full quantity."""
-    action = "SELL" if position.position > 0 else "BUY"
-    return MarketOrder(action, abs(position.position), tif="DAY")
+    action = "SELL" if num(position.position) > 0 else "BUY"
+    return MarketOrder(action, abs(num(position.position)), tif="DAY")
 
 
 def _working_orders_for(ib: IB, con_id: int) -> list:
@@ -60,7 +61,7 @@ def _working_orders_for(ib: IB, con_id: int) -> list:
 
 
 def _current_position(ib: IB, con_id: int) -> float:
-    return next((p.position for p in ib.positions() if p.contract.conId == con_id), 0.0)
+    return next((num(p.position) for p in ib.positions() if p.contract.conId == con_id), 0.0)
 
 
 def long_is_worthless(ib: IB, contract) -> bool:
@@ -102,7 +103,7 @@ def main() -> None:
             return
 
         # Shorts first: they carry the assignment risk.
-        for pos in sorted(targets, key=lambda p: p.position):
+        for pos in sorted(targets, key=lambda p: num(p.position)):
             c = pos.contract
             if _working_orders_for(ib, c.conId):
                 logger.info("%s: order already working (bot exit in progress) — waiting up to %ds",
@@ -122,18 +123,18 @@ def main() -> None:
                 continue
 
             pos_now = next(p for p in ib.positions() if p.contract.conId == c.conId)
-            if pos_now.position > 0 and long_is_worthless(ib, c):
+            if num(pos_now.position) > 0 and long_is_worthless(ib, c):
                 logger.info("%s: long option with no bid — worthless, left to expire", c.localSymbol)
                 continue
             order = closing_order(pos_now)
             logger.warning("%s: STILL OPEN at %s with expiry today — %s %d at market",
-                           c.localSymbol, datetime.now(ET).strftime("%H:%M:%S"), order.action, order.totalQuantity)
+                           c.localSymbol, datetime.now(ET).strftime("%H:%M:%S"), order.action, num(order.totalQuantity))
             c.exchange = c.exchange or "SMART"
             trade = ib.placeOrder(c, order)
             if wait_for_fill(ib, trade, timeout=90):
-                fill = trade.orderStatus.avgFillPrice
-                logger.info("%s: closed %d @ %.2f", c.localSymbol, order.totalQuantity, fill)
-                journal.log_order(c.symbol, f"{order.action}_EXPIRY_GUARD", int(order.totalQuantity), "OPT",
+                fill = num(trade.orderStatus.avgFillPrice)
+                logger.info("%s: closed %d @ %.2f", c.localSymbol, num(order.totalQuantity), fill)
+                journal.log_order(c.symbol, f"{order.action}_EXPIRY_GUARD", int(num(order.totalQuantity)), "OPT",
                                   broker="IBKR", status="filled")
                 _close_journal_rows(journal, c.conId, fill)
             else:
