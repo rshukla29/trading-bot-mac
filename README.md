@@ -718,6 +718,18 @@ strategy's limit starts Off and is only what you set on its card; RSI(2)
 and MA crossover each have their own and no longer use
 `MAX_DAILY_LOSS_PCT` (whose old kill switch never received the day's P&L).
 
+**Report and server times.** A card at the bottom sets, in New York time:
+the morning report (pre-market snapshot, 4:00–9:25am), the evening report
+(post-market snapshot, 4:05–4:45pm, before the 4:50pm daily review that uses
+it), and when the control server starts (4:00–9:25am) and stops
+(4:05–11:30pm, after the start). Defaults are `scripts/schedule.json`'s
+times and a 6pm stop. They're saved under `times` in `data/rules.json`
+([schedule_times.py](src/tradingbot/schedule_times.py)). Saving a new
+report or start time re-registers just those launchd jobs (`macos.register_all`), so it
+applies from each job's next run; the server reads its hours each time it
+starts, so a new stop time applies from its next start. Installing,
+updating and the schedule check on the Bot controls tab all use these times.
+
 **Change log.** Every save appends to `data/rules_log.jsonl`; the tab shows
 the latest, and the daily review's facts get a "Rules tab" section (today's
 changes and every rule that differs from the settings).

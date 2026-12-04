@@ -27,6 +27,7 @@ from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from tradingbot import schedule_times
 from tradingbot.config import Settings, settings as _settings
 
 logger = logging.getLogger(__name__)
@@ -444,8 +445,9 @@ def describe_changes(old_cap, old: dict, new_cap, new: dict) -> list[str]:
 
 def save(body: dict, account_value: float | None = None) -> tuple[dict, list[str]]:
     """Check and save the dashboard's rules: body = {"capital": number|null,
-    "strategies": {sid: {field: value}}}. Raises ValueError with every
-    problem (field -> message) as JSON when anything is wrong."""
+    "strategies": {sid: {field: value}}, "times": {key: "HH:MM"}} (times:
+    schedule_times.py; left out, the saved times are kept). Raises ValueError
+    with every problem (field -> message) as JSON when anything is wrong."""
     s = _settings
     raw_cap = body.get("capital")
     cap = None if raw_cap in (None, "") else _num(raw_cap)
@@ -462,17 +464,29 @@ def save(body: dict, account_value: float | None = None) -> tuple[dict, list[str
         if errs:
             errors[sid] = errs
         new[sid] = vals
+    old_times, _ = schedule_times.effective()
+    times = old_times
+    if isinstance(body.get("times"), dict):
+        times = schedule_times.normalize(
+            {**old_times, **{k: v for k, v in body["times"].items() if k in schedule_times.KEYS}})
+        if terrs := schedule_times.check(times):
+            errors["_times"] = terrs
     if errors:
         raise ValueError(json.dumps({"problems": errors}))
     old_cap, old, _ = effective()
+    tdef = schedule_times.defaults()
     data = {"capital": cap, "strategies": {sid: d for sid in STRATEGIES if (d := _diff(base[sid], new[sid]))},
             "saved_at": datetime.now(ET).isoformat(timespec="seconds")}
+    if tsaved := {k: v for k, v in times.items() if v != tdef.get(k)}:
+        data["times"] = tsaved
     p = path()
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
     os.replace(tmp, p)
-    lines = describe_changes(old_cap, old, cap, new)
+    lines = describe_changes(old_cap, old, cap, new) + [
+        f"{f['label']}: {old_times[f['key']]} → {times[f['key']]} New York"
+        for f in schedule_times.FIELDS if old_times[f["key"]] != times[f["key"]]]
     if lines:
         stamp = datetime.now(ET).isoformat(timespec="microseconds")  # orders saves made in the same second
         with log_path().open("a", encoding="utf-8") as f:
@@ -504,7 +518,10 @@ def payload() -> dict:
     except ValueError as exc:
         raw, file_problem = {}, str(exc)
     cap, vals, problems = effective(raw)
+    tvals, tprobs = schedule_times.effective(raw)
+    problems += tprobs
     return {"schema": SCHEMA, "strategies": STRATEGIES, "defaults": defaults(), "values": vals,
+            "times": {"fields": schedule_times.FIELDS, "values": tvals, "defaults": schedule_times.defaults()},
             "capital": cap, "account_value": account_value(), "saved_at": raw.get("saved_at"),
             "problems": ([file_problem] if file_problem else []) + problems, "log": read_log(),
             "limits": {"max_risk_pct": MAX_RISK_PCT, "max_contracts": MAX_CONTRACTS, "max_daily_pct": MAX_DAILY_PCT}}

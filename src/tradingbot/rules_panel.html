@@ -50,7 +50,7 @@
 .rl-btn:disabled { opacity: .45; cursor: default; }
 .rl-status { font-size: 13px; color: var(--ink-2, #52514e); }
 .rl-strat { overflow: hidden; }
-.rl-strat[data-err="1"] { border-color: var(--rl-bad); }
+.rl-strat[data-err="1"], #rl-times[data-err="1"] { border-color: var(--rl-bad); }
 .rl-head { width: 100%; display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 14px 16px; background: none; border: 0; text-align: left; cursor: pointer; }
 .rl-head:hover { background: var(--surface-2, #f3f2ee); }
 .rl-chev { transition: transform .15s; color: var(--muted, #898781); }
@@ -77,6 +77,8 @@
 .rl-num input:focus { outline: none; }
 .rl-num .af { color: var(--muted, #898781); font-size: 13px; }
 .rl-num.bad { border-color: var(--rl-bad); background: var(--rl-bad-soft); }
+.rl-num input[type="time"] { width: auto; text-align: left; }
+.rl-thead { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 14px 16px; border-bottom: 1px solid var(--grid, #e1e0d9); }
 .rl-hint { font-size: 12px; color: var(--muted, #898781); }
 .rl-msg { font-size: 12px; border-radius: 6px; padding: 4px 8px; }
 .rl-msg.err { color: var(--rl-bad); background: var(--rl-bad-soft); }
@@ -125,6 +127,7 @@
     st = {
       capital: P.capital ? String(P.capital) : "", savedCapital: P.capital ? String(P.capital) : "",
       vals: clone(P.values), saved: clone(P.values), open,
+      times: clone(P.times ? P.times.values : {}), savedTimes: clone(P.times ? P.times.values : {}),
       ex: Object.fromEntries(P.strategies.map(id => [id, Object.fromEntries(P.schema[id].example.map(e => [e.key, e.val]))])),
     };
     serverProblems = {};
@@ -191,6 +194,21 @@
     Object.entries(serverProblems[id] || {}).forEach(([k, m]) => { if (!errs[k]) errs[k] = m; });
     return errs;
   }
+
+  function checkTimes() {
+    const errs = {}, T = P.times;
+    if (!T) return errs;
+    T.fields.forEach(f => {
+      const v = st.times[f.key] || "";
+      if (!/^\d\d:\d\d$/.test(v)) errs[f.key] = "Enter a time, like 08:00.";
+      else if (v < f.lo || v > f.hi) errs[f.key] = `Use a time from ${f.lo} to ${f.hi} (New York).`;
+    });
+    if (!errs.server_start && !errs.server_stop && st.times.server_stop <= st.times.server_start) errs.server_stop = "The server must stop after it starts.";
+    Object.entries(serverProblems._times || {}).forEach(([k, m]) => { if (!errs[k]) errs[k] = m; });
+    return errs;
+  }
+  const timesDirty = () => JSON.stringify(st.times) !== JSON.stringify(st.savedTimes);
+  const anyDirty = () => st.capital !== st.savedCapital || timesDirty() || P.strategies.some(id => JSON.stringify(st.vals[id]) !== JSON.stringify(st.saved[id]));
 
   // ------------------------------------------------- what the rules mean at this capital
   function ladderRows(Ld, entry, mult, qty) {
@@ -295,6 +313,17 @@
     }
     return `<div class="rl-row"><label for="${fid}">${esc(f.label)}</label><div class="rl-ctl">${ctl}<div class="rl-msg err" data-err="${id}.${f.key}" hidden></div>${f.hint ? `<div class="rl-hint">${esc(f.hint)}</div>` : ""}</div></div>`;
   }
+  function timesHTML() {
+    const T = P.times;
+    if (!T) return "";
+    return `<div class="rl-card" id="rl-times">
+      <div class="rl-thead"><span style="min-width:0"><span class="rl-name">Report and server times</span> <span class="rl-small">New York time, Monday to Friday</span><span class="rl-sum" id="rl-tsum"></span></span><span class="rl-pills" id="rl-tpills"></span></div>
+      <div class="rl-fields">${T.fields.map(f => `<div class="rl-row"><label for="rl-t-${f.key}">${esc(f.label)}</label><div class="rl-ctl">
+        <div class="rl-line"><span class="rl-num" data-tnum="${f.key}"><input id="rl-t-${f.key}" type="time" step="300" value="${esc(st.times[f.key])}" data-time="${f.key}" ${ro()}></span><span class="rl-hint">default ${esc(T.defaults[f.key])}</span></div>
+        <div class="rl-msg err" data-terr="${f.key}" hidden></div><div class="rl-hint">${esc(f.hint)}</div></div></div>`).join("")}</div>
+      <div class="rl-foot"><span>Saving updates the scheduled jobs: new times apply from each one's next run. A new server stop time applies from its next start.</span><button type="button" class="rl-link" id="rl-treset" ${ro()}>Reset to defaults</button></div>
+    </div>`;
+  }
   function summary(id) {
     const v = st.vals[id], z = v.size, unit = P.schema[id].unit;
     const parts = [z.mode === "pct" ? `${z.pct}% ${id === "orb" || id === "orb_hp" ? "of capital" : "risk"}` : z.mode === "usd" ? `${money(z.usd)} ${id === "orb" || id === "orb_hp" ? "per trade" : id === "credit_orb" ? "max loss" : "risk"}` : plural(z.fixed, unit)];
@@ -351,6 +380,7 @@
       </div>
       <div class="rl-foot"><span>${esc(S.open_note)}</span><button type="button" class="rl-link" data-reset="${id}" ${ro()}>Reset to defaults</button></div>` : ""}
     </div>`; }).join("")}
+    ${timesHTML()}
     <div class="rl-card rl-log"><h2>Change log</h2><ul id="rl-log"></ul></div>`;
     refresh();
   }
@@ -373,6 +403,16 @@
         ${r.ladder ? `<table class="rl-ladder"><thead><tr><th>Best price reached</th><th>Stop moves to</th><th>Locked in</th></tr></thead><tbody>${r.ladder.map(x => `<tr><td>${x[0]}</td><td>${x[1]}</td><td>${x[2]}</td></tr>`).join("")}</tbody></table>` : ""}
         ${r.warn.map(w => `<div class="rl-msg warn">⚠ ${esc(w)}</div>`).join("")}`;
     });
+    if (P.times && $("#rl-times")) {
+      const terrs = checkTimes(), tn = Object.keys(terrs).length, t = st.times;
+      errCount += tn;
+      const tcustom = JSON.stringify(t) !== JSON.stringify(P.times.defaults);
+      $("#rl-tsum").textContent = `Reports ${t.report_start || "?"} and ${t.report_stop || "?"} · server ${t.server_start || "?"} to ${t.server_stop || "?"}`;
+      $("#rl-tpills").innerHTML = (tn ? `<span class="rl-pill err">${plural(tn, "problems")}</span>` : "") + (timesDirty() ? `<span class="rl-pill unsaved">Unsaved</span>` : "") + `<span class="rl-pill ${tcustom ? "custom" : ""}">${tcustom ? "Custom" : "Defaults"}</span>`;
+      $("#rl-times").dataset.err = tn ? 1 : 0;
+      root.querySelectorAll("[data-terr]").forEach(m => { const k = m.dataset.terr; m.hidden = !terrs[k]; m.textContent = terrs[k] || ""; });
+      root.querySelectorAll("[data-tnum]").forEach(el => el.classList.toggle("bad", !!terrs[el.dataset.tnum]));
+    }
     const cap = capValue();
     $("#rl-total").textContent = money(-total);
     $("#rl-totalpct").textContent = cap ? `${(total / cap * 100).toFixed(1)}% of ${money(cap)}, if every bot had its worst day at once. Daily loss limits keep this down.` : "Enter the capital to see this as a % of it.";
@@ -385,7 +425,7 @@
       : account() && capIn > account() ? `That's more than the account holds; the bots will use ${money(account())}.`
       : "Under $2,000 most strategies size to 0 and won't trade.";
     if (capBad) errCount++;
-    const dirty = st.capital !== st.savedCapital || P.strategies.some(id => JSON.stringify(st.vals[id]) !== JSON.stringify(st.saved[id]));
+    const dirty = anyDirty();
     $("#rl-save").disabled = !live || !dirty || errCount > 0;
     $("#rl-discard").disabled = !live || !dirty;
     $("#rl-status").innerHTML = !live ? "Read-only."
@@ -408,6 +448,7 @@
     if (t.id === "rl-cap") { st.capital = t.value; refresh(); return; }
     if (t.dataset.path) { setPath(t.dataset.path, t.value === "" ? NaN : parseFloat(t.value)); refresh(); }
     if (t.dataset.ex) { const [id, k] = t.dataset.ex.split("."); st.ex[id][k] = parseFloat(t.value) || 0; refresh(); }
+    if (t.dataset.time) { st.times[t.dataset.time] = t.value; if (serverProblems._times) delete serverProblems._times[t.dataset.time]; refresh(); }
   });
   root.addEventListener("click", async ev => {
     const t = ev.target.closest("button"); if (!t || t.disabled) return;
@@ -419,12 +460,14 @@
     }
     if (t.dataset.reset) { st.vals[t.dataset.reset] = clone(P.defaults[t.dataset.reset]); delete serverProblems[t.dataset.reset]; render(); return; }
     if (t.id === "rl-capclear") { st.capital = ""; render(); return; }
-    if (t.id === "rl-discard") { st.vals = clone(st.saved); st.capital = st.savedCapital; serverProblems = {}; render(); toast("Changes discarded."); return; }
+    if (t.id === "rl-treset") { st.times = clone(P.times.defaults); delete serverProblems._times; render(); return; }
+    if (t.id === "rl-discard") { st.vals = clone(st.saved); st.capital = st.savedCapital; st.times = clone(st.savedTimes); serverProblems = {}; render(); toast("Changes discarded."); return; }
     if (t.id === "rl-save") await save(t);
   });
   async function save(btn) {
     btn.disabled = true;
     const body = {capital: st.capital === "" ? null : parseFloat(st.capital), strategies: st.vals};
+    if (P.times) body.times = st.times;
     try {
       const r = await fetch("/api/rules", {method: "POST", cache: "no-store",
         headers: {"Content-Type": "application/json", "X-Bot-Control": "1"}, body: JSON.stringify(body)});
@@ -469,8 +512,7 @@
   }
   window.rulesPanelShow = function () {
     // Re-read when the tab is opened, unless there are unsaved edits.
-    const dirty = st && (st.capital !== st.savedCapital || P.strategies.some(id => JSON.stringify(st.vals[id]) !== JSON.stringify(st.saved[id])));
-    if (!dirty) load();
+    if (!(st && anyDirty())) load();
   };
   load();
 })();

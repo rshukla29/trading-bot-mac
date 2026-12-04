@@ -17,9 +17,10 @@ from datetime import date, datetime, time
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from tradingbot import schedule_times
+
 REPO = Path(__file__).resolve().parents[2]
 ET = ZoneInfo("America/New_York")
-SERVER_START, SERVER_STOP = time(8, 0), time(18, 0)
 
 # task -> [(log name, python -m arguments)], run one after another.
 TASKS: dict[str, list[tuple[str, list[str]]]] = {
@@ -78,14 +79,16 @@ def run_steps(task: str, run=subprocess.run) -> int:
 
 
 def control_server(now: datetime | None = None, run=subprocess.run) -> int:
-    """The dashboard's Start / Pause / Stop buttons: only Mon-Fri 8am-6pm New
-    York. It rebuilds the dashboard, opens it, and stops itself at 6pm."""
+    """The dashboard's Start / Pause / Stop buttons: only Mon-Fri between the
+    start and stop times set on the Rules tab (default 8am-6pm New York). It
+    rebuilds the dashboard, opens it, and stops itself at the stop time."""
     now = now or datetime.now(ET)
     log = log_path("control_server")
-    if now.weekday() >= 5 or not SERVER_START <= now.time() < SERVER_STOP:
-        _note(log, "Outside Mon-Fri 8am-6pm New York - not starting the control server")
+    start, stop = schedule_times.server_window()
+    if now.weekday() >= 5 or not start <= now.time() < stop:
+        _note(log, f"Outside Mon-Fri {start:%H:%M}-{stop:%H:%M} New York - not starting the control server")
         return 0
-    return run_module(["tradingbot.run_control_server", "--open", "--until", SERVER_STOP.strftime("%H:%M")], log, run)
+    return run_module(["tradingbot.run_control_server", "--open", "--until", stop.strftime("%H:%M")], log, run)
 
 
 def _claude() -> str | None:

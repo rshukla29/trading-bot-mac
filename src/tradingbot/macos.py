@@ -139,7 +139,8 @@ def register_all(repo: Path = REPO, python: str | None = None, run=subprocess.ru
     """Write and (re)load every job; remove jobs no longer in schedule.json.
     `skip_running`: leave a job that is running now alone (reloading it
     would stop it), e.g. the control server re-registering at 8am."""
-    cfg = load_schedule(repo / "scripts" / "schedule.json")
+    from tradingbot import schedule_times
+    cfg = schedule_times.plan(load_schedule(repo / "scripts" / "schedule.json"))  # with the Rules tab's times
     folder = agents_dir()
     folder.mkdir(parents=True, exist_ok=True)
     (repo / "logs").mkdir(exist_ok=True)

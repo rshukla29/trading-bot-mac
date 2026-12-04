@@ -41,11 +41,13 @@ register_tasks() {
     [ "$NO_TASKS" = 1 ] && return 0
     "$PY" -m tradingbot.macos register --skip-running
 }
-in_hours() {  # Mon-Fri 8am-6pm New York
+in_hours() {  # Mon-Fri during the control server's hours (Rules tab, default 8am-6pm New York)
     "$PY" -c "
-from datetime import datetime, time; from zoneinfo import ZoneInfo
+from datetime import datetime; from zoneinfo import ZoneInfo
+from tradingbot import schedule_times
+start, stop = schedule_times.server_window()
 n = datetime.now(ZoneInfo('America/New_York'))
-raise SystemExit(0 if n.weekday() < 5 and time(8) <= n.time() < time(18) else 1)"
+raise SystemExit(0 if n.weekday() < 5 and start <= n.time() < stop else 1)" 2>/dev/null
 }
 restart_server() {
     # Stop the running control server, then start the new code: the launchd job

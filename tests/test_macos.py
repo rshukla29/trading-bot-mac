@@ -235,3 +235,30 @@ def test_unknown_task_is_refused():
 
 def test_real_subprocess_is_the_default():
     assert run_task.run_module.__defaults__[0] is subprocess.run
+
+
+
+# ---------------------------------------------------------------- Rules tab times
+
+def test_server_hours_follow_the_rules_tab(repo):
+    from tradingbot import rules
+    rules.save({"capital": None, "strategies": {}, "times": {"server_start": "07:00", "server_stop": "20:00"}})
+    fake = FakeRun()
+    run_task.control_server(datetime(2026, 11, 18, 7, 30, tzinfo=NY), run=fake)
+    assert fake.calls[0][2:] == ["tradingbot.run_control_server", "--open", "--until", "20:00"]
+    fake.calls.clear()
+    assert run_task.control_server(datetime(2026, 11, 18, 20, 0, tzinfo=NY), run=fake) == 0 and fake.calls == []
+    assert "Outside Mon-Fri 07:00-20:00" in (repo / "logs" / f"control_server_{date.today().isoformat()}.log").read_text()
+
+
+def test_register_uses_the_rules_tab_times(tmp_path, agents):
+    from tradingbot import rules
+    rules.save({"capital": None, "strategies": {}, "times": {"server_start": "07:15"}})
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "schedule.json").write_text(
+        '{"days": ["Monday","Tuesday","Wednesday","Thursday","Friday"], "tasks": ['
+        '{"name": "ORBTradingBot", "ny": "09:30"}, {"name": "BotControlServer", "ny": "08:00", "at_logon": true}]}')
+    agents.mkdir()
+    lines = macos.register_all(tmp_path, "/py", run=FakeLaunchctl(), today=WEEK, tz=NY, dry_run=True)
+    assert any("BotControlServer" in ln and "07:15 New York = 07:15" in ln for ln in lines)
+    assert any("ORBTradingBot" in ln and "09:30 New York" in ln for ln in lines)
