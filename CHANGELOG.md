@@ -10,6 +10,8 @@ that needs people to do something (e.g. new settings in .env).
 
 ## Unreleased
 
+- **Fresh installs work again:** new installs were getting version 3.0 of the IBKR library (ib_async), which changes how prices are reported and made the setup check fail. Installs now use the 2.x version the bots are tested with.
+
 - **Report and server times on the Rules tab:** set when the morning and evening reports run and when the dashboard's control server starts and stops (New York time). Saving updates the scheduled jobs, so the new times apply from each one's next run; a new server stop time applies from its next start.
 
 ## 1.4.3 — 2026-11-24
