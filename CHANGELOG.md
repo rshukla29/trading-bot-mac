@@ -11,6 +11,8 @@ that needs people to do something (e.g. new settings in .env).
 ## Unreleased
 
 - **Ready for the new IBKR library:** the bots now work with version 3.0 of ib_async (needed for TWS 10.51 and later) as well as the current 2.x. Installs keep using 2.x for now.
+- **Trend Join and 23-hour trading:** since stocks began trading overnight (from Dec 6), IBKR's pre-market prices include the overnight session. Trend Join now counts only 4:00-9:30am as pre-market, as before.
+- **Readiness check:** the SPY option check no longer trips over IBKR's duplicate "2SPY" listing.
 
 ## 1.4.4 — 2026-12-04
 

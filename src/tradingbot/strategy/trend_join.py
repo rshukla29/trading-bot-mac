@@ -29,6 +29,8 @@ The article leaves several rules undefined; the choices made here:
     sessions. A plain "today so far vs. a full day's average" would be
     near-impossible to hit before the afternoon.
   - Premarket (I1) is 4:00-9:30 ET. No premarket prints = filter fails.
+    Since 23/5 trading began (2026-12-06), IBKR's extended-hours bars also
+    hold the overnight session (20:00-04:00); those prints don't count.
   - Low of day for the stop is the regular-session low (premarket
     excluded).
   - Swing low = a bar whose low is strictly below the lows of the 2 bars
@@ -46,6 +48,7 @@ from datetime import date, time
 import pandas as pd
 
 MARKET_OPEN = time(9, 30)
+PREMARKET_OPEN = time(4, 0)  # overnight-session bars before this aren't premarket
 
 
 @dataclass(frozen=True)
@@ -109,7 +112,7 @@ def split_session(bars: pd.DataFrame, day: date) -> tuple[pd.DataFrame, pd.DataF
     frame that includes extended hours."""
     day_bars = bars[bars.index.date == day]
     times = day_bars.index.time
-    premarket = day_bars[times < MARKET_OPEN]
+    premarket = day_bars[(times >= PREMARKET_OPEN) & (times < MARKET_OPEN)]
     regular = day_bars[(times >= MARKET_OPEN) & (times < time(16, 0))]
     return premarket, regular
 

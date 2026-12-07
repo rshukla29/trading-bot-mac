@@ -102,6 +102,12 @@ def get_closed_fills_today(ib: IB, today: date) -> list[Fill]:
     return [f for f in ib.fills() if f.commissionReport and num(f.commissionReport.realizedPNL) != 0.0]
 
 
+def _commission(report):
+    """ib_async 3 renamed CommissionReport.commission to commissionAndFees
+    (the old name still works but warns); 2.x only has the old name."""
+    return report.commissionAndFees if hasattr(report, "commissionAndFees") else report.commission
+
+
 def persist_closed_fills(journal: Journal, fills: list[Fill], today: date) -> list[ClosedTrade]:
     """Records each fill in the journal (safe to call every run — dedup is
     by IBKR's own exec_id) and returns the normalized list for immediate
@@ -114,7 +120,7 @@ def persist_closed_fills(journal: Journal, fills: list[Fill], today: date) -> li
             quantity=num(f.execution.shares),
             price=num(f.execution.price),
             realized_pnl=num(f.commissionReport.realizedPNL),
-            commission=num(f.commissionReport.commission, None),  # None: IBKR hasn't sent it
+            commission=num(_commission(f.commissionReport), None),  # None: IBKR hasn't sent it
         )
         journal.record_closed_trade(
             f.execution.execId, today.isoformat(), trade.symbol, trade.side, trade.quantity, trade.price,

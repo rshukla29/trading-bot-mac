@@ -83,6 +83,16 @@ def test_split_session():
     assert len(pre) == 1 and len(rth) == 1
 
 
+def test_split_session_ignores_overnight_session():
+    # 23/5 trading: IBKR's extended-hours bars include 20:00-04:00 prints.
+    # A spike at 02:00 must not raise the premarket high used by I1.
+    bars = _intraday([("00:00", 9, 99, 9, 9, 1), ("02:00", 9, 99, 9, 9, 1), ("03:55", 9, 99, 9, 9, 1),
+                      ("04:00", 10, 11, 10, 10, 1), ("08:00", 10, 12, 10, 11, 1), ("09:30", 11, 11, 11, 11, 1)])
+    pre, rth = split_session(bars, TODAY)
+    assert [t.strftime("%H:%M") for t in pre.index] == ["04:00", "08:00"]
+    assert float(pre["high"].max()) == 12 and len(rth) == 1
+
+
 def test_relative_volume_is_time_of_day_adjusted():
     # 14 prior days, each with 100 shares in the 09:30 bar and 900 later.
     hist_rows = []
