@@ -50,7 +50,7 @@ from tradingbot.options.credit_orb import (
 )
 from tradingbot.options.live_chain import get_quote, get_quote_lenient, get_real_chain, nearest_expiry, qualify_option
 from tradingbot.options.live_condor import _combo_contract, wait_for_fill
-from tradingbot.position_guard import held_qty
+from tradingbot.position_guard import cancel_and_settle, held_qty
 from tradingbot.strategy.trend_join import completed_bars
 from tradingbot.ibkr.num import num
 
@@ -162,10 +162,7 @@ def open_spread(ib, journal: Journal, cfg: CreditOrbConfig, sig, chain, symbol: 
         logger.info("%s: SELL %s%s/%s%s x%d for credit %.2f (attempt %d; short %.2f/%.2f, long %.2f/%.2f)",
                     symbol, short_k, right, long_k, right, want, limit, attempt + 1, sb, sa, lb, la)
         done = wait_for_fill(ib, trade, timeout=45)
-        if not done:
-            ib.cancelOrder(trade.order)
-            ib.sleep(2)
-        got = int(num(trade.orderStatus.filled))
+        got = int(num(trade.orderStatus.filled)) if done else cancel_and_settle(ib, trade)
         if got:
             credit_fill = (credit_fill * filled_qty + abs(num(trade.orderStatus.avgFillPrice)) * got) / (filled_qty + got)
             filled_qty += got
@@ -240,10 +237,7 @@ def close_spread(ib, journal: Journal, pos: dict, symbol: str, reason: str) -> b
         trade = ib.placeOrder(combo, LimitOrder("BUY", qty, limit, tif="DAY"))  # positive = net debit
     pos["close_trades"].append(trade)
     done = wait_for_fill(ib, trade, timeout=45)
-    if not done:
-        ib.cancelOrder(trade.order)
-        ib.sleep(2)
-    got = int(num(trade.orderStatus.filled))
+    got = int(num(trade.orderStatus.filled)) if done else cancel_and_settle(ib, trade)
     pos["close_attempts"] += 1
     # The journal keeps the original size (contracts traded); what's left to
     # close is traded minus every close order's fills (late fills included),

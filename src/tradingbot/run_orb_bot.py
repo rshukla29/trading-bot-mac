@@ -64,7 +64,9 @@ from tradingbot.options.live_orb import (
 from tradingbot.options.orb_strategy import OpeningRangeBreakoutStrategy, fib_extension_level, fib_extension_reached
 from tradingbot.options.pricing import implied_vol, vix_calibrated_vol
 from tradingbot.position_guard import (
+    adopt_late_fills,
     buy_back,
+    cancel_and_settle,
     clamp_sell_qty,
     held_qty,
     intended_short_conids,
@@ -302,9 +304,7 @@ def check_exit(ib, journal: Journal, symbol: str, underlying: Stock, position: d
     retry = position.get("exit_attempts", 0) > 0
     trade, _ = exit_orb_trade(ib, position["contract"], qty, at_bid=retry, quote=_quote)
     if not wait_for_fill(ib, trade):
-        ib.cancelOrder(trade.order)
-        ib.sleep(2)  # let a fill that raced the cancel arrive before reading it
-        done = int(num(trade.orderStatus.filled))
+        done = cancel_and_settle(ib, trade)  # waits out a fill that races the cancel
         position["exit_attempts"] = position.get("exit_attempts", 0) + 1
         if done:
             # Partly filled: book it and only try to sell the rest next tick.
@@ -430,9 +430,9 @@ def check_entry(
     trade, _ = enter_orb_trade(ib, contract, contracts)
     filled = wait_for_fill(ib, trade)
     if not filled:
-        ib.cancelOrder(trade.order)
-        ib.sleep(2)
-        done = int(num(trade.orderStatus.filled))
+        # Nothing was held before (checked above), so the IBKR position is
+        # this order's fills — a second check on a fill that raced the cancel.
+        done = max(cancel_and_settle(ib, trade), int(held_qty(ib, contract.conId)))
         if not done:
             logger.warning("%s: ORB open order did not fill (status=%s) — cancelled", symbol, trade.orderStatus.status)
             return None
@@ -455,6 +455,7 @@ def check_entry(
     return {
         "id": position_id, "contract": contract, "right": right, "entry_premium": actual_entry,
         "contracts": contracts, "range_low": range_low, "range_high": range_high,
+        "opened_s": _now_et().timestamp(),
     }
 
 
@@ -585,6 +586,7 @@ def tick_symbol(ib, client, journal: Journal, strategy: OpeningRangeBreakoutStra
     if state["position"] is not None:
         pos = state["position"]
         now_s = _now_et().timestamp()
+        adopt_late_fills(ib, journal, pos, "orb_positions", "ORB", now_s)   # every tick, before the throttle
         force = "manual_stop" if GATE.wants_close() else None
         # Every 60s until the profit lock is active, then every tick (5s).
         if not force and not pos.get("lock_active") and now_s - pos.get("last_check", 0.0) < CHECK_SECONDS_NO_LOCK:

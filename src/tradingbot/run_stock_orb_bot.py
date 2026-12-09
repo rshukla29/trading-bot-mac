@@ -47,7 +47,7 @@ from tradingbot.ibkr.client import IBKRClient, net_liquidation
 from tradingbot.ibkr.data import fetch_intraday_bars
 from tradingbot.journal import Journal
 from tradingbot.options.live_orb import wait_for_fill
-from tradingbot.position_guard import clamp_sell_qty, held_qty
+from tradingbot.position_guard import cancel_and_settle, clamp_sell_qty, held_qty
 from tradingbot.sp500_scanner import fetch_sp500_constituents
 from tradingbot.strategy.stock_orb import (
     Trigger,
@@ -312,10 +312,11 @@ def check_exits(journal: Journal, pos: LivePosition) -> bool:
 
 
 def flatten(ib: IB, journal: Journal, pos: LivePosition, reason: str) -> bool:
+    # Wait for each cancel to be confirmed: a stop that fills while
+    # PendingCancel plus the market sell below would go short.
     for t in (pos.stop_trade, pos.target_trade):
-        if t is not None and t.orderStatus.status not in ("Filled", "Cancelled", "ApiCancelled", "Inactive"):
-            ib.cancelOrder(t.order)
-    ib.sleep(2)
+        if t is not None:
+            cancel_and_settle(ib, t)
     if check_exits(journal, pos):  # filled while we were cancelling
         return True
     done = _filled(pos.stop_trade) + _filled(pos.target_trade)

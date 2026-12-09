@@ -29,7 +29,8 @@ def _setup(monkeypatch, held, fills):
     def close(ib, symbol, legs, n, limit):
         got = fills[len(trades)]
         t = SimpleNamespace(order=SimpleNamespace(totalQuantity=n),
-                            orderStatus=SimpleNamespace(filled=got, avgFillPrice=-limit if got else 0.0))
+                            orderStatus=SimpleNamespace(status="Filled" if got == n else "Cancelled",
+                                                         filled=got, avgFillPrice=-limit if got else 0.0))
         sent.append(n)
         trades.append(t)
         return t, limit

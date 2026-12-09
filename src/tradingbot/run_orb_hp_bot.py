@@ -48,7 +48,7 @@ from tradingbot.options.live_orb import (
     wait_for_fill,
 )
 from tradingbot.options.orb_hp_strategy import CALL, PUT, HpParams, candle_exit, exit_reason, latest_signal
-from tradingbot.position_guard import clamp_sell_qty, held_qty
+from tradingbot.position_guard import adopt_late_fills, cancel_and_settle, clamp_sell_qty, held_qty
 from tradingbot.run_orb_bot import ET, _now_et, _price, _quote, _rehydrate_option, stop_streams
 from tradingbot.strategy.trend_join import completed_bars
 from tradingbot.ibkr.num import num
@@ -155,9 +155,9 @@ def enter(ib, journal: Journal, state: dict, pend: dict, spot: float, equity: fl
 
     trade, _ = enter_orb_trade(ib, contract, contracts)
     if not wait_for_fill(ib, trade):
-        ib.cancelOrder(trade.order)
-        ib.sleep(2)
-        done = int(num(trade.orderStatus.filled))
+        # Nothing was held before (checked above), so the IBKR position is
+        # this order's fills — a second check on a fill that raced the cancel.
+        done = max(cancel_and_settle(ib, trade), int(held_qty(ib, contract.conId)))
         if not done:
             logger.warning("ORB-0DTE-HP buy did not fill (status=%s) — cancelled", trade.orderStatus.status)
             return None
@@ -170,7 +170,7 @@ def enter(ib, journal: Journal, state: dict, pend: dict, spot: float, equity: fl
     journal.log_order(symbol, "OPEN_ORB_HP", contracts, "OPT", broker="IBKR", status="filled")
     logger.info("OPENED ORB-0DTE-HP %s x%d at %.2f (%s %.2f)", contract.localSymbol, contracts, fill, symbol, spot)
     return {"id": pid, "contract": contract, "right": right, "entry_premium": fill, "contracts": contracts,
-            "partial_pnl": 0.0, "peak_premium": fill}
+            "partial_pnl": 0.0, "peak_premium": fill, "opened_s": _now_et().timestamp()}
 
 
 def check_exit(ib, journal: Journal, state: dict, pos: dict, force_reason: str | None = None) -> bool:
@@ -202,9 +202,7 @@ def check_exit(ib, journal: Journal, state: dict, pos: dict, force_reason: str |
         return True
     trade, _ = exit_orb_trade(ib, pos["contract"], qty, at_bid=pos.get("exit_attempts", 0) > 0, quote=_quote)
     if not wait_for_fill(ib, trade):
-        ib.cancelOrder(trade.order)
-        ib.sleep(2)
-        done = int(num(trade.orderStatus.filled))
+        done = cancel_and_settle(ib, trade)
         pos["exit_attempts"] = pos.get("exit_attempts", 0) + 1
         if done:
             pos["partial_pnl"] = partial + (num(trade.orderStatus.avgFillPrice) - pos["entry_premium"]) * done * CONTRACT_MULTIPLIER
@@ -270,6 +268,8 @@ def tick(ib, client, journal: Journal, state: dict) -> None:
     force = "manual_stop" if GATE.wants_close() else None
     for right in (CALL, PUT):
         pos = state["positions"][right]
+        if pos is not None:
+            adopt_late_fills(ib, journal, pos, TABLE, "ORB-0DTE-HP", now.timestamp())
         if pos is not None and check_exit(ib, journal, state, pos, force_reason=force):
             stop_streams(ib, pos["contract"])
             state["positions"][right] = None

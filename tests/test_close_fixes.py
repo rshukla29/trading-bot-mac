@@ -72,8 +72,9 @@ def test_credit_close_counts_a_fill_that_lands_after_the_cancel(monkeypatch):
     trades = []
 
     def place(contract, order):
-        t = SimpleNamespace(order=order, orderStatus=SimpleNamespace(filled=0, avgFillPrice=0.0))
+        t = SimpleNamespace(order=order, orderStatus=SimpleNamespace(status="Cancelled", filled=0, avgFillPrice=0.0))
         if trades:                       # attempt 2 fills its 1 contract
+            t.orderStatus.status = "Filled"
             t.orderStatus.filled, t.orderStatus.avgFillPrice = order.totalQuantity, 0.01
             held["short"] += order.totalQuantity
         trades.append(t)

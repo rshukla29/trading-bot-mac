@@ -51,7 +51,8 @@ def test_partial_fill_then_retry_never_oversells(monkeypatch):
         n = next(fills)
         sells.append((qty, n, at_bid))
         held["qty"] -= n
-        return SimpleNamespace(order=None, orderStatus=SimpleNamespace(filled=n, avgFillPrice=0.10)), 0.10
+        status = "Filled" if n == qty else "Cancelled"
+        return SimpleNamespace(order=None, orderStatus=SimpleNamespace(status=status, filled=n, avgFillPrice=0.10)), 0.10
 
     # This test is about partial fills, so trigger the exit via the VWAP rule
     # regardless of whether live ORB currently uses it.

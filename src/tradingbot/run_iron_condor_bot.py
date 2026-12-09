@@ -58,7 +58,7 @@ from tradingbot.options.live_condor import (
     wait_for_fill,
 )
 from tradingbot.options.pricing import realized_volatility
-from tradingbot.position_guard import held_qty
+from tradingbot.position_guard import cancel_and_settle, held_qty
 from tradingbot.ibkr.num import num
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -163,8 +163,7 @@ def manage_position(ib, journal: Journal, symbol: str, pos, force_reason: str | 
         trade, _ = close_condor(ib, symbol, legs, contracts - _filled(trades)[0], limit)
         trades.append(trade)
         if not wait_for_fill(ib, trade, timeout=60):
-            ib.cancelOrder(trade.order)
-            ib.sleep(2)
+            cancel_and_settle(ib, trade)
         if _filled(trades)[0] >= contracts:
             break
     filled, cost_sum = _filled(trades)   # read again at the end: a fill can land after its cancel
@@ -246,8 +245,7 @@ def maybe_open_new_position(ib, journal: Journal, symbol: str, equity: float) ->
     for limit in condor_open_ladder(ib, legs):
         trade, _ = open_condor(ib, symbol, legs, contracts - filled_n, limit)
         if not wait_for_fill(ib, trade, timeout=60):
-            ib.cancelOrder(trade.order)
-            ib.sleep(2)
+            cancel_and_settle(ib, trade)
         got = int(num(trade.orderStatus.filled))
         if got:
             credit_sum += abs(num(trade.orderStatus.avgFillPrice)) * got

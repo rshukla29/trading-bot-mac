@@ -44,7 +44,7 @@ from tradingbot.ibkr.data import fetch_intraday_bars
 from tradingbot.journal import Journal
 from tradingbot.options.live_chain import get_quote
 from tradingbot.options.live_orb import wait_for_fill
-from tradingbot.position_guard import clamp_sell_qty, held_qty
+from tradingbot.position_guard import cancel_and_settle, clamp_sell_qty, held_qty
 from tradingbot.sp500_scanner import download_daily_bars, fetch_sp500_constituents
 from tradingbot.strategy.trend_join import (
     GapCandidate,
@@ -212,8 +212,9 @@ def _modify_stop(ib: IB, pos: LivePosition, stop_price: float, qty: int) -> None
 
 def flatten(ib: IB, journal: Journal, pos: LivePosition, reason: str) -> bool:
     if pos.stop_trade is not None and pos.stop_trade.orderStatus.status not in ("Filled", "Cancelled", "ApiCancelled"):
-        ib.cancelOrder(pos.stop_trade.order)
-        ib.sleep(2)
+        # Wait for the cancel to be confirmed: a stop that fills while
+        # PendingCancel plus the market sell below would go short.
+        cancel_and_settle(ib, pos.stop_trade)
         if pos.stop_trade.orderStatus.status == "Filled":  # stop filled while we were cancelling
             return stop_filled(journal, pos)
     price = _sell(ib, pos, pos.state.remaining)
