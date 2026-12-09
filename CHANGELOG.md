@@ -10,6 +10,8 @@ that needs people to do something (e.g. new settings in .env).
 
 ## Unreleased
 
+## 1.4.6 — 2026-12-09
+
 - **No more unmanaged contracts after a cancelled order:** when an order times out, the bots now wait for IBKR to confirm the cancel before counting what filled. Before, a fill that landed during the cancel was missed: on 2026-12-09 ORB-0DTE-HP managed 2 of 5 SPY calls and left 3 with no stop. Applies to ORB, ORB-0DTE-HP, Credit ORB, the iron condor, Stock ORB and Trend Join.
 - **Late fills are picked up:** for 5 minutes after an entry, ORB and ORB-0DTE-HP check that IBKR holds what they track. If more filled, they manage all of it.
 - **Stock bots can't go short when flattening:** Stock ORB and Trend Join no longer sell at market while their stop could still fill.
